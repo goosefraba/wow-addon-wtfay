@@ -1,5 +1,5 @@
 ----------------------------------------------------------------------
--- WTFAY - Who The F* Are You?   v0.9.1
+-- WTFAY - Who The F* Are You?   v0.9.2
 -- Database, slash commands, browse UI, rating, notes
 --
 -- Multi-flavor: TBC Anniversary (20506), WoW Forever (16001) and Midnight
@@ -10,7 +10,7 @@ local ADDON_NAME, ns = ...
 local C = ns.C
 local T = C.T   -- text colour tokens; never write a raw |cFF literal
 
-local ADDON_VERSION = "0.9.1"
+local ADDON_VERSION = "0.9.2"
 local ACCENT     = "00CCFF"
 local PREFIX     = "|cFF" .. ACCENT .. "[WTFAY]|r "
 local DEBUG      = false  -- overridden by db.settings.debug after ADDON_LOADED
@@ -3211,7 +3211,7 @@ do
 
     local knownAlertsToggle = CreateToggle(ac, -10,
         "Known Player Alerts",
-        "Master toggle for all known player notifications.",
+        "Master toggle for all known player notifications. Known means you've rated, noted, tagged or linked them - not players still waiting in your Inbox.",
         function() return db and db.settings and db.settings.knownAlerts or false end,
         function(val)
             if db and db.settings then db.settings.knownAlerts = val end
@@ -6949,9 +6949,11 @@ local function ScanGroupMembers()
             UpdateInboxTabLabel()
         end
 
-        -- Collect for alert if this player was already in the database
-        if wasKnown and db.settings.knownAlerts then
-            local p = db.players[key]
+        -- Collect for alert if you actually know them: in the database and
+        -- decided on (rated, noted, tagged or linked). An Inbox entry is just
+        -- someone you once grouped with, so no alert for them.
+        local p = db.players[key]
+        if wasKnown and not p.pending and db.settings.knownAlerts then
             -- Skip guild members if setting is on
             local skipThis = false
             if db.settings.alertSkipGuild then
@@ -6968,10 +6970,6 @@ local function ScanGroupMembers()
 
     D("ScanGroupMembers: source=" .. source .. " zone=" .. tostring(zone) .. " members=" .. tostring(numMembers))
 
-    -- Build current set of known player keys
-    local currentKnownSet = {}
-    for _, kp in ipairs(knownPlayers) do currentKnownSet[kp.key] = kp end
-
     -- Determine alert context
     local isFirstScan = (lastScanMembers == nil)
 
@@ -6982,12 +6980,14 @@ local function ScanGroupMembers()
                 FireAlert(knownPlayers, T.white .. "Known players in your group:|r", false)
             end
         else
-            -- Ongoing group: detect joins and leaves
-            -- Joined: in current set but NOT in previous scan
+            -- Ongoing group: detect joins and leaves.
+            -- Joined: in the group now but not at the previous scan. Compare
+            -- with everyone who was here (wasGrouped), not just the known
+            -- ones, or someone rated mid-run would "join" on the next scan.
             if db.settings.alertOnJoin then
                 local joined = {}
                 for _, kp in ipairs(knownPlayers) do
-                    if not lastScanMembers[kp.key] then
+                    if not wasGrouped[kp.key] then
                         joined[#joined + 1] = kp
                     end
                 end
@@ -6996,11 +6996,11 @@ local function ScanGroupMembers()
                 end
             end
 
-            -- Left: in previous scan but NOT in current set
+            -- Left: known at the previous scan and no longer in the group.
             if db.settings.alertOnLeave then
                 local left = {}
                 for prevKey, _ in pairs(lastScanMembers) do
-                    if not currentKnownSet[prevKey] then
+                    if not nowGrouped[prevKey] then
                         local p = db.players[prevKey]
                         if p then
                             left[#left + 1] = { key = prevKey, player = p }

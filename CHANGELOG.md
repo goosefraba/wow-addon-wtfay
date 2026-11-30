@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.2
+
+### Bug Fixes
+- Fixed "Known player joined your group" firing for almost everyone who joined. Players still waiting in your Inbox no longer count as known; only players you've rated, noted, tagged or linked do.
+- Fixed players being announced as joining again after a zone change, or after you rated them mid-run. Join and leave alerts now compare against who was actually in the group.
+
 ## v0.9.1
 
 ### Bug Fixes
