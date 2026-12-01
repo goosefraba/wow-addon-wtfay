@@ -1,5 +1,5 @@
 ----------------------------------------------------------------------
--- WTFAY - Who The F* Are You?   v0.9.2
+-- WTFAY - Who The F* Are You?   v0.10.0
 -- Database, slash commands, browse UI, rating, notes
 --
 -- Multi-flavor: TBC Anniversary (20506), WoW Forever (16001) and Midnight
@@ -10,7 +10,7 @@ local ADDON_NAME, ns = ...
 local C = ns.C
 local T = C.T   -- text colour tokens; never write a raw |cFF literal
 
-local ADDON_VERSION = "0.9.2"
+local ADDON_VERSION = "0.10.0"
 local ACCENT     = "00CCFF"
 local PREFIX     = "|cFF" .. ACCENT .. "[WTFAY]|r "
 local DEBUG      = false  -- overridden by db.settings.debug after ADDON_LOADED
@@ -797,6 +797,7 @@ local SETTINGS_DEFAULTS = {
     alertOnJoin      = true,   -- Alert when a known player joins the group
     alertOnLeave     = true,   -- Alert when a known player leaves the group
     alertOnMeJoin    = true,   -- Alert when I join a group with known players
+    alertMeJoinPopup = true,   -- ...and open a window listing them (rating, tags, note)
     alertPopup       = false,  -- Also show a popup panel (not just chat)
     alertSound       = true,   -- Play a sound when the alert popup appears
     alertSoundChoice = 1,      -- Index into ALERT_SOUNDS (default: Quest Complete)
@@ -2935,7 +2936,7 @@ do
     local tabButtons = {}
     local tabContents = {}
     local tabScrolls = {}
-    local tabHeights = { General = 280, Alerts = 360, Display = 330 }
+    local tabHeights = { General = 280, Alerts = 400, Display = 330 }
     local activeTab = "General"
 
     local tabWidth = 80
@@ -3023,6 +3024,7 @@ do
         local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         lbl:SetPoint("LEFT", row, "RIGHT", 4, 0)
         lbl:SetText(label)
+        row.label = lbl   -- so a button can sit right after it
 
         local desc = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         desc:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
@@ -3249,7 +3251,44 @@ do
         end, SETTINGS_DEFAULTS.alertOnMeJoin
     )
 
-    local alertPopupToggle = CreateToggle(ac, -174,
+    local alertMeJoinPopupToggle = CreateToggle(ac, -162,
+        "  Popup When I Join",
+        "When you join a group with players you know, list them with rating, tags and note.",
+        function() return db and db.settings and db.settings.alertMeJoinPopup and true or false end,
+        function(val)
+            if db and db.settings then db.settings.alertMeJoinPopup = val end
+            P("Popup when I join a group: " .. (val and T.on .. "ON|r" or T.off .. "OFF|r"))
+        end, SETTINGS_DEFAULTS.alertMeJoinPopup
+    )
+
+    -- Test button: shows the join popup right now (settingsPanel.TestJoinPopup,
+    -- defined with the popup). Here it sits after the toggle's label; the
+    -- game's AddOns page gets it on a row of its own.
+    function settingsPanel.BuildJoinTest(parent, y, afterLabel)
+        local btn = CreateFrame("Button", nil, parent, C.ButtonTemplate)
+        btn:SetText("Test")
+        if afterLabel then
+            btn:SetSize(56, 20)
+            btn:SetPoint("LEFT", afterLabel, "RIGHT", 10, 0)
+        else
+            btn:SetSize(130, 22)
+            btn:SetText("Test Join Popup")
+            btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 40, y)
+        end
+        btn:SetScript("OnClick", function() settingsPanel.TestJoinPopup() end)
+        btn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Test Join Popup")
+            GameTooltip:AddLine("Show the popup now, with a few players from your Database (or examples if it's empty). Nothing is saved.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return nil
+    end
+    settingsPanel.BuildJoinTest(ac, nil, alertMeJoinPopupToggle.label)
+    RecordCustom("Alerts", 32, settingsPanel.BuildJoinTest)
+
+    local alertPopupToggle = CreateToggle(ac, -212,
         "Alert Popup Panel",
         "Also show a popup panel with known players (not just chat).",
         function() return db and db.settings and db.settings.alertPopup or false end,
@@ -3259,7 +3298,7 @@ do
         end, SETTINGS_DEFAULTS.alertPopup
     )
 
-    local alertSoundToggle = CreateToggle(ac, -224,
+    local alertSoundToggle = CreateToggle(ac, -262,
         "Alert Sound",
         "Play a sound when the known player alert appears.",
         function() return db and db.settings and db.settings.alertSound or false end,
@@ -3270,10 +3309,10 @@ do
     )
 
     -- Sound picker (shared builder, also used by the game's AddOns menu)
-    local soundRefresh = settingsPanel.BuildSoundPicker(ac, -268)
+    local soundRefresh = settingsPanel.BuildSoundPicker(ac, -306)
     RecordCustom("Alerts", 44, settingsPanel.BuildSoundPicker)
 
-    local skipGuildToggle = CreateToggle(ac, -304,
+    local skipGuildToggle = CreateToggle(ac, -342,
         "Skip Guild Members in Alerts",
         "Don't show alerts for players in your guild.",
         function() return db and db.settings and db.settings.alertSkipGuild or false end,
@@ -3366,6 +3405,7 @@ do
         alertJoinToggle.Refresh()
         alertLeaveToggle.Refresh()
         alertMeJoinToggle.Refresh()
+        alertMeJoinPopupToggle.Refresh()
         alertPopupToggle.Refresh()
         alertSoundToggle.Refresh()
         skipGuildToggle.Refresh()
@@ -6667,11 +6707,30 @@ alertDismiss:SetScript("OnClick", function() alertPopupFrame:Hide() end)
 -- Auto-dismiss timer (optional: fade out after 15 seconds)
 local alertTimer = nil
 
-local function ShowAlertPopup(knownPlayers, isLeave)
+-- joined: you just joined this group, so the window is the "who's here" overview.
+local function ShowAlertPopup(knownPlayers, isLeave, joined)
     if not knownPlayers or #knownPlayers == 0 then return end
 
     -- Cancel previous timer
     if alertTimer then alertTimer = nil end
+
+    -- Blacklisted first, then best rated. A copy: the caller's order is the
+    -- chat output's.
+    do
+        local sorted = {}
+        for i, kp in ipairs(knownPlayers) do sorted[i] = kp end
+        table.sort(sorted, function(a, b)
+            local ra, rb = People.Rating(a.player), People.Rating(b.player)
+            local ba, bb = ra <= -3, rb <= -3
+            if ba ~= bb then return ba end
+            if ra ~= rb then return ra > rb end
+            return (a.player.name or "") < (b.player.name or "")
+        end)
+        knownPlayers = sorted
+    end
+    -- A raid can hold dozens you know: list the first ones, count the rest.
+    local total = #knownPlayers
+    local shown = math.min(total, 10)
 
     -- Count blacklisted
     local blacklistCount = 0
@@ -6692,6 +6751,12 @@ local function ShowAlertPopup(knownPlayers, isLeave)
         if alertPopupFrame.SetBackdropColor then
             alertPopupFrame:SetBackdropColor(0.12, 0.02, 0.02, 0.96)
         end
+    elseif joined then
+        alertTitle:SetText("|cFF" .. ACCENT .. "Joined a group: " .. total
+            .. " player" .. (total == 1 and "" or "s") .. " you know|r")
+        if alertPopupFrame.SetBackdropColor then
+            alertPopupFrame:SetBackdropColor(0.05, 0.05, 0.08, 0.96)
+        end
     else
         alertTitle:SetText("|cFF" .. ACCENT .. "Known Players in Group|r")
         if alertPopupFrame.SetBackdropColor then
@@ -6705,8 +6770,8 @@ local function ShowAlertPopup(knownPlayers, isLeave)
     -- Build player lines
     local yOffset = -38
     local lineHeight = 32
-    for i, kp in ipairs(knownPlayers) do
-        local p = kp.player
+    for i = 1, shown do
+        local p = knownPlayers[i].player
         local line = alertLines[i]
         if not line then
             line = CreateFrame("Frame", nil, alertPopupFrame)
@@ -6741,7 +6806,10 @@ local function ShowAlertPopup(knownPlayers, isLeave)
 
         local personTag = People.Tag(p)
         local bestNote = People.BestNote(p)
+        local tagText = Tags.Text(p)
+        local tagStr = tagText and (T.manual .. "[" .. tagText:gsub(", ", "] [") .. "]|r  ") or ""
         line.noteText:SetText((personTag and (T.dim .. "(" .. personTag .. ")|r  ") or "")
+            .. tagStr
             .. (bestNote and (T.soft .. "\"" .. bestNote .. "\"|r") or ""))
 
         line:Show()
@@ -6749,13 +6817,32 @@ local function ShowAlertPopup(knownPlayers, isLeave)
     end
 
     -- Hide excess lines
-    for i = #knownPlayers + 1, #alertLines do
+    for i = shown + 1, #alertLines do
         alertLines[i]:Hide()
     end
 
+    -- "...and 4 more": the rest are in chat and in the Last Group filter.
+    local more = alertPopupFrame.more
+    if not more then
+        more = alertPopupFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        more:SetJustifyH("LEFT")
+        alertPopupFrame.more = more
+    end
+    local extra = 0
+    if total > shown then
+        more:ClearAllPoints()
+        more:SetPoint("TOPLEFT", alertPopupFrame, "TOPLEFT", 16, yOffset - 2)
+        more:SetText(T.dim .. "...and " .. (total - shown) .. " more. Open " .. T.gold .. "/wtfay|r"
+            .. T.dim .. " and use the Last Group filter.|r")
+        more:Show()
+        extra = 20
+    else
+        more:Hide()
+    end
+
     -- Resize frame to fit content
-    local totalHeight = 38 + (#knownPlayers * lineHeight) + 36
-    alertPopupFrame:SetSize(360, totalHeight)
+    local totalHeight = 38 + (shown * lineHeight) + extra + 36
+    alertPopupFrame:SetSize(380, totalHeight)
 
     -- Position dismiss button at bottom
     alertDismiss:ClearAllPoints()
@@ -6766,8 +6853,9 @@ local function ShowAlertPopup(knownPlayers, isLeave)
     -- Play alert sound if enabled
     PlayAlertSound(blacklistCount > 0)
 
-    -- Auto-dismiss: leave alerts after 10s, normal after 20s, blacklisted stays
-    local dismissSeconds = isLeave and 10 or (blacklistCount == 0 and 20 or nil)
+    -- Auto-dismiss: leave alerts after 10s, normal after 20s, the overview of
+    -- a group you just joined after 30s; blacklisted stays.
+    local dismissSeconds = isLeave and 10 or (blacklistCount == 0 and (joined and 30 or 20) or nil)
     if dismissSeconds then
         local dismissTime = time() + dismissSeconds
         alertTimer = dismissTime
@@ -6777,6 +6865,31 @@ local function ShowAlertPopup(knownPlayers, isLeave)
             end
         end)
     end
+end
+
+-- Settings > Alerts > Test: the join popup as it would look, with the players
+-- you saw most recently from your Database, or made-up ones while it's empty.
+-- Nothing is saved.
+function settingsPanel.TestJoinPopup()
+    local list = {}
+    for key, p in pairs(db and db.players or {}) do
+        if not p.pending then list[#list + 1] = { key = key, player = p } end
+    end
+    if #list == 0 then
+        list = {
+            { key = "", player = { name = "Exampletank", class = "Warrior", level = 70, rating = 4,
+                note = "Example - rate players to see them here", tags = { ["Good tank"] = true } } },
+            { key = "", player = { name = "Examplehealer", class = "Priest", level = 70, rating = 2,
+                note = "", tags = { ["Helpful"] = true } } },
+            { key = "", player = { name = "Exampleninja", class = "Rogue", level = 70, rating = -1,
+                note = "Rolled need on everything" } },
+        }
+    else
+        table.sort(list, function(a, b) return (a.player.seen or "") > (b.player.seen or "") end)
+        for i = #list, 5, -1 do list[i] = nil end   -- a party's worth
+    end
+    ShowAlertPopup(list, false, true)
+    alertTitle:SetText(T.dim .. "Test: |r" .. (alertTitle:GetText() or ""))
 end
 
 D("alert popup OK")
@@ -6829,7 +6942,8 @@ local lastAlertSet = {}       -- set of player keys seen this session (only grow
 local lastScanMembers = nil   -- set of known player keys from previous scan (nil = first scan)
 
 -- Helper: show alert in chat and optionally popup/sound
-local function FireAlert(players, title, isLeave)
+-- joined: you just joined this group and want the popup for it (its own setting).
+local function FireAlert(players, title, isLeave, joined)
     if #players == 0 then return end
     P(title)
     for _, kp in ipairs(players) do
@@ -6846,8 +6960,8 @@ local function FireAlert(players, title, isLeave)
             P("  " .. cc .. p.name .. "|r" .. tagStr .. " (" .. cc .. (p.class or "?") .. "|r) " .. ratingStr .. noteStr)
         end
     end
-    if db.settings.alertPopup then
-        ShowAlertPopup(players, isLeave)
+    if db.settings.alertPopup or joined then
+        ShowAlertPopup(players, isLeave, joined)
     else
         local hasBlacklist = false
         for _, kp in ipairs(players) do
@@ -6865,6 +6979,8 @@ local function ScanGroupMembers()
         lastAlertSet = {}
         lastScanMembers = nil
         autoTracker.grouped = nil
+        autoTracker.resumed = nil   -- the next group is one you join
+
         -- The group is over: offer to rate who was in it (a setting, on by default).
         local _, endedId = Outings.Close()
         if endedId and db.settings.groupRecap and Outings.QueueRecap then
@@ -6906,11 +7022,12 @@ local function ScanGroupMembers()
         numMembers = GetNumPartyMembers and GetNumPartyMembers() or (GetNumGroupMembers and GetNumGroupMembers() or 0)
         for i = 1, numMembers do units[#units + 1] = "party" .. i end
     end
+    local others = 0   -- group members besides you
     do
         local keys = {}
         for _, unit in ipairs(units) do
             local key, name = UnitKey(unit)
-            if key and name ~= myName then keys[key] = true end
+            if key and name ~= myName then keys[key] = true; others = others + 1 end
         end
         Outings.Touch(keys, source, zone or (GetRealZoneText and GetRealZoneText()) or nil)
     end
@@ -6975,9 +7092,17 @@ local function ScanGroupMembers()
 
     if db.settings.knownAlerts and #knownPlayers > 0 then
         if isFirstScan then
-            -- I just joined a group — all known players are "already here"
+            -- First look at this group: all known players are "already here".
+            -- The popup is only for a group you actually joined: not one you
+            -- were in when you logged in or reloaded, and not one you just
+            -- started by inviting someone (you lead it, one other member).
+            local started = others <= 1 and UnitIsGroupLeader and UnitIsGroupLeader("player")
+            local joined = db.settings.alertMeJoinPopup and autoTracker.entered
+                and not autoTracker.resumed and not started
             if db.settings.alertOnMeJoin then
-                FireAlert(knownPlayers, T.white .. "Known players in your group:|r", false)
+                FireAlert(knownPlayers, T.white .. "Known players in your group:|r", false, joined)
+            elseif joined then
+                ShowAlertPopup(knownPlayers, false, true)
             end
         else
             -- Ongoing group: detect joins and leaves.
@@ -7025,6 +7150,7 @@ end
 -- Events to listen for
 autoTracker:RegisterEvent("GROUP_ROSTER_UPDATE")      -- group composition changes
 autoTracker:RegisterEvent("ZONE_CHANGED_NEW_AREA")     -- entered a new zone/instance
+autoTracker:RegisterEvent("PLAYER_ENTERING_WORLD")     -- first one: login or /reload is over
 -- TBC fallbacks
 if not select(2, autoTracker:IsEventRegistered("GROUP_ROSTER_UPDATE")) then
     -- In some TBC versions, these events are named differently
@@ -7033,6 +7159,15 @@ if not select(2, autoTracker:IsEventRegistered("GROUP_ROSTER_UPDATE")) then
 end
 
 autoTracker:SetScript("OnEvent", function(self, event)
+    if event == "PLAYER_ENTERING_WORLD" then
+        -- The session's first loading screen is over. A group you're in now
+        -- was there before you logged in or reloaded: you didn't just join it.
+        -- Scans before this point are the login catching up, not a join.
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        self.entered = true
+        if IsInGroup() or IsInRaid() then self.resumed = true end
+        return
+    end
     if not db or not db.settings or not db.settings.autoTrack then return end
 
     if event == "ZONE_CHANGED_NEW_AREA" then

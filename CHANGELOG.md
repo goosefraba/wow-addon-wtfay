@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.0
+
+### New Features
+- **Who's here when you join:** join a group with players from your Database in it and a window lists them with their rating, tags and note. Blacklisted players come first; a big raid shows ten and counts the rest. It doesn't open for a group you started yourself, or after logging in or `/reload`. On by default (Settings > Alerts > Popup When I Join).
+- **Test button** next to that setting shows the popup right away, with your most recently seen players (or examples while your Database is empty).
+
+### Changes
+- The known-player alert popup is a little wider and now shows tags too.
+
 ## v0.9.2
 
 ### Bug Fixes

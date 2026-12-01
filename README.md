@@ -11,6 +11,7 @@ Never forget who you grouped with — rate players, leave notes, and build your 
 - **Notes** — Leave personal notes on any player to remember details
 - **Linked Characters** — Mark characters as the same player: they share one rating, a blacklist carries across, and tooltips, lists and alerts show who you're really dealing with
 - **Encounter History** — Tracks every time you group with someone, including dungeon/raid zone names, the role they played, and who else was in the group
+- **Who's Here When You Join** — Join a group with players you know in it and a window lists them with their rating, tags and note (can be turned off)
 - **Group History** — The Groups tab lists every group you've been in: when, how long, where you went, who was there, plus a note of your own
 - **Rate Your Group** — A card when a group ends, to rate everyone in it in a few clicks (can be turned off)
 - **Tags & Nicknames** — Tag players ("Good tank", "Run again", or up to 20 tags of your own) and give them a private nickname
