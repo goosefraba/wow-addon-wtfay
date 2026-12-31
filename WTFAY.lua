@@ -1,5 +1,5 @@
 ----------------------------------------------------------------------
--- WTFAY - Who The F* Are You?   v0.10.0
+-- WTFAY - Who The F* Are You?   v0.10.1
 -- Database, slash commands, browse UI, rating, notes
 --
 -- Multi-flavor: TBC Anniversary (20506), WoW Forever (16001) and Midnight
@@ -10,7 +10,7 @@ local ADDON_NAME, ns = ...
 local C = ns.C
 local T = C.T   -- text colour tokens; never write a raw |cFF literal
 
-local ADDON_VERSION = "0.10.0"
+local ADDON_VERSION = "0.10.1"
 local ACCENT     = "00CCFF"
 local PREFIX     = "|cFF" .. ACCENT .. "[WTFAY]|r "
 local DEBUG      = false  -- overridden by db.settings.debug after ADDON_LOADED
@@ -3652,7 +3652,7 @@ mmOverlay:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 local mmBg = minimapBtn:CreateTexture(nil, "BACKGROUND")
 mmBg:SetSize(24, 24)
 mmBg:SetPoint("CENTER", minimapBtn, "CENTER", 0, 1)
-mmBg:SetTexture("Interface\\Icons\\INV_Misc_Note_01")  -- note/scroll icon
+mmBg:SetTexture("Interface\\AddOns\\WTFAY\\Media\\Minimap.tga")  -- the logo, cut round
 
 -- Position helper: convert angle (degrees) to position on minimap
 local function MinimapBtn_SetAngle(angle)

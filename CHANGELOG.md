@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.10.1
+
+### Changes
+- **New logo:** a hooded stranger with a question mark for a face, rising from your book of good and bad players. You'll see it on the minimap button and in the game's addon list.
+
 ## v0.10.0
 
 ### New Features

@@ -4,9 +4,9 @@
 ## Notes: Track, rate, and remember every player you encounter.
 ## Author: goosefraba
 ## X-Curse-Project-ID: 1463391
-## Version: 0.10.0
+## Version: 0.10.1
 ## SavedVariables: WTFAYDB
-## IconTexture: Interface\Icons\INV_Misc_Note_01
+## IconTexture: Interface\AddOns\WTFAY\Media\Logo.tga
 ## AddonCompartmentFunc: WTFAY_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: WTFAY_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: WTFAY_OnAddonCompartmentLeave
