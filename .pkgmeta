@@ -1,5 +1,9 @@
 package-as: WTFAY
 
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
 ignore:
   - .gitignore
   - .github

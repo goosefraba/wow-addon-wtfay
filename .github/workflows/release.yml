@@ -1,0 +1,64 @@
+# Every push is checked. If the version in the .toc is new on main, it is also released: tag, GitHub release with
+# the zip, and through the tag CurseForge, whose webhook packages new tags. So a release is one push.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install lupa==2.8
+      - run: python .github/release.py check
+
+  release:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Release a new version
+        shell: bash
+        run: |
+          version="$(python3 .github/release.py version)"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is released already, nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 .github/release.py build out
+          # The tag is what CurseForge waits for. It may exist from a run that failed further down.
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" -m "$tag"
+            git push origin "$tag"
+          fi
+          title="$(git log -1 --format=%s)"
+          case "$title" in "$tag"*) ;; *) title="$tag" ;; esac
+          gh release create "$tag" out/*.zip --verify-tag --title "$title" --notes-file out/notes.md
+          echo "Released $tag" | tee -a "$GITHUB_STEP_SUMMARY"
